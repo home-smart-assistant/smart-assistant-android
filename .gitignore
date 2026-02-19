@@ -1,0 +1,37 @@
+﻿# IntelliJ / Android Studio
+.idea/
+*.iml
+
+# Gradle / Kotlin
+.gradle/
+.kotlinc/
+.kotlin/
+**/build/
+
+# Android build artifacts
+.externalNativeBuild/
+.cxx/
+/captures/
+
+# Local machine files
+local.properties
+.DS_Store
+
+# Temporary files
+.tmp/
+.tmp_*/
+.tmp_tts/
+.tmp_tts_one/
+.tmp_tts_assets.txt
+.tmp_tts_release_body.md
+%KEEP%/
+
+# Large model assets (download by script)
+app/src/main/assets/sherpa-onnx-kws-*/
+app/src/main/assets/sherpa-onnx-vits-*/
+app/src/main/assets/vits-*/
+app/src/main/assets/matcha-*/
+
+
+.tmp_*
+

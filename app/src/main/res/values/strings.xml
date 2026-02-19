@@ -1,0 +1,54 @@
+<resources>
+    <string name="app_name">Smart Assistant Panel</string>
+    <string name="app_title">智能语音助手面板</string>
+
+    <string name="background_mode_switch">全后台运行</string>
+    <string name="background_mode_hint">开启后，助手以后台服务运行；关闭后，使用界面按钮调试</string>
+
+    <string name="start_assistant">启动助手</string>
+    <string name="stop_assistant">停止助手</string>
+    <string name="manual_turn">手动对话</string>
+    <string name="tts_test_button">测试语音合成</string>
+    <string name="wakeword_set_button">设置唤醒词</string>
+    <string name="wakeword_set_title">设置唤醒词</string>
+    <string name="wakeword_set_desc">使用 / 分隔多个唤醒词，例如：你好牛牛/嘿牛牛</string>
+    <string name="wakeword_input_hint">你好牛牛</string>
+    <string name="wakeword_save">保存</string>
+    <string name="wakeword_invalid">唤醒词不能为空</string>
+
+    <string name="status_idle">待机中，点击“启动助手”开始监听唤醒词</string>
+    <string name="status_listening_wake_word">正在监听唤醒词...</string>
+    <string name="status_recording">已唤醒，正在录音...</string>
+    <string name="status_uploading">录音完成，正在请求服务器...</string>
+    <string name="status_playing_server_audio">正在播放服务器语音...</string>
+    <string name="status_speaking_local">服务器未返回音频，使用本地 TTS 播报...</string>
+    <string name="status_offline_listening">离线模式：请说话...</string>
+    <string name="status_stopped">助手已停止</string>
+    <string name="status_wake_failed">唤醒监听启动失败，可先使用手动对话</string>
+    <string name="status_background_running">后台助手运行中，正在监听唤醒词</string>
+    <string name="status_background_stopped">后台助手已停止</string>
+
+    <string name="log_title">运行日志</string>
+
+    <string name="permission_missing">录音权限被拒绝，无法使用语音助手</string>
+    <string name="error_record_start_failed">录音启动失败</string>
+    <string name="error_record_failed">录音失败</string>
+    <string name="error_wake_start_failed">唤醒监听未启动。模拟器请在扩展设置中启用麦克风。</string>
+    <string name="error_overlay_permission_required">未授予悬浮窗权限，后台模式无法弹出对话球</string>
+    <string name="error_server_failed">服务器请求失败</string>
+    <string name="error_offline_recognize">离线识别失败：%1$s</string>
+    <string name="error_offline_recognize_after_online_fail">在线失败后离线识别仍失败：%1$s</string>
+
+    <string name="offline_mode_prompt">离线模式：请说出你的指令</string>
+    <string name="offline_mode_retry_prompt">在线请求失败，请再说一遍，我将以离线模式处理</string>
+    <string name="offline_fallback_hint">网络不可用，正在切换到离线对话</string>
+
+    <string name="default_reply">我收到了你的请求。</string>
+
+    <string name="notification_channel_name">智能助手后台服务</string>
+    <string name="notification_title">智能助手后台运行中</string>
+    <string name="notification_text_listening">正在监听唤醒词</string>
+    <string name="notification_text_processing">正在处理语音指令</string>
+    <string name="notification_text_network_failed">网络连接失败，请检查后台服务</string>
+    <string name="notification_text_wake_failed">唤醒启动失败，请检查麦克风和模型</string>
+</resources>
