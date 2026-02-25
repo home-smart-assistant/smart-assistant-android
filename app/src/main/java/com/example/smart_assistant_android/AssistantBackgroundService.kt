@@ -39,6 +39,14 @@ class AssistantBackgroundService : Service() {
     private var isProcessingTurn = false
     private var activeRecordingFile: File? = null
     private var currentSessionId: String? = null
+    private var currentWakeToken: String? = null
+    private var currentWakeKeywords: List<String> = AssistantConfig.WAKE_KEYWORDS
+    private var currentServerBaseUrl: String = AssistantConfig.SERVER_BASE_URL
+    private var isConversationModeActive = false
+    private var lastConversationActivityAt = 0L
+    private val conversationIdleTimeoutRunnable = Runnable { onConversationIdleTimeout() }
+    private lateinit var deviceId: String
+    private val homeId: String = DeviceIdentity.homeId()
 
     override fun onCreate() {
         super.onCreate()
@@ -91,16 +99,17 @@ class AssistantBackgroundService : Service() {
         tts = TTS(this)
         tts.initialize()
 
-        val keywords = WakeWordPreferences.loadKeywords(this)
-        wakeWord = WakeWord(
-            context = this,
-            keywords = keywords,
-            onWake = { onWakeDetected() },
-            onStatus = { message -> Log.i(TAG, message) }
-        )
+        deviceId = DeviceIdentity.deviceId(this)
+        val storedKeywords = WakeWordPreferences.loadKeywords(this)
+        currentWakeKeywords = normalizeWakeKeywordsForRuntime(storedKeywords, source = "启动校验")
+        if (currentWakeKeywords != storedKeywords) {
+            WakeWordPreferences.saveKeywords(this, currentWakeKeywords)
+        }
+        wakeWord = createWakeWord(currentWakeKeywords)
 
+        currentServerBaseUrl = ServerEndpointPreferences.loadBaseUrl(this)
         serverApi = ServerApi(
-            baseUrl = AssistantConfig.SERVER_BASE_URL,
+            baseUrl = currentServerBaseUrl,
             turnPath = AssistantConfig.ASSISTANT_TURN_PATH
         )
         heartbeatMonitor = BackendHeartbeatMonitor(
@@ -118,6 +127,128 @@ class AssistantBackgroundService : Service() {
         }
 
         overlayBubble = AssistantOverlayBubble(this)
+        val catalogSize = WakeWordKeywordCatalog.listAllKeywords(this).size
+        Log.i(TAG, if (catalogSize > 0) "Offline wake catalog size=$catalogSize" else "Offline wake catalog unavailable")
+        Log.i(TAG, "Initialized background assistant homeId=$homeId deviceId=$deviceId serverBaseUrl=$currentServerBaseUrl")
+    }
+
+    private fun createWakeWord(keywords: List<String>): WakeWord {
+        return WakeWord(
+            context = this,
+            keywords = keywords,
+            onWake = { onWakeDetected() },
+            onStatus = { message -> Log.i(TAG, message) }
+        )
+    }
+
+    private fun enterConversationMode() {
+        if (!isConversationModeActive) {
+            isConversationModeActive = true
+            Log.i(TAG, "进入对话模式")
+        }
+        markConversationActivity()
+    }
+
+    private fun markConversationActivity() {
+        if (!isConversationModeActive) return
+        lastConversationActivityAt = System.currentTimeMillis()
+        scheduleConversationIdleTimeout()
+    }
+
+    private fun scheduleConversationIdleTimeout() {
+        mainHandler.removeCallbacks(conversationIdleTimeoutRunnable)
+        if (!isConversationModeActive || !isAssistantRunning) return
+        mainHandler.postDelayed(conversationIdleTimeoutRunnable, AssistantConfig.CONVERSATION_IDLE_TIMEOUT_MS)
+    }
+
+    private fun onConversationIdleTimeout() {
+        if (!isConversationModeActive || !isAssistantRunning) return
+
+        if (isProcessingTurn) {
+            scheduleConversationIdleTimeout()
+            return
+        }
+
+        val idleMs = System.currentTimeMillis() - lastConversationActivityAt
+        if (idleMs < AssistantConfig.CONVERSATION_IDLE_TIMEOUT_MS) {
+            val remain = AssistantConfig.CONVERSATION_IDLE_TIMEOUT_MS - idleMs
+            mainHandler.postDelayed(conversationIdleTimeoutRunnable, remain)
+            return
+        }
+
+        speakConversationIdleExitThenResume()
+    }
+
+    private fun exitConversationMode(logMessage: String? = null) {
+        mainHandler.removeCallbacks(conversationIdleTimeoutRunnable)
+        if (!isConversationModeActive && currentSessionId == null) return
+
+        isConversationModeActive = false
+        lastConversationActivityAt = 0L
+        currentSessionId = null
+        if (!logMessage.isNullOrBlank()) {
+            Log.i(TAG, logMessage)
+        }
+    }
+
+    private fun speakConversationIdleExitThenResume() {
+        if (!isAssistantRunning || isProcessingTurn) return
+
+        isProcessingTurn = true
+        wakeWord.stopListening()
+        updateNotification(getString(R.string.notification_text_processing))
+        val text = AssistantConfig.CONVERSATION_IDLE_EXIT_TEXT
+        val consumed = AtomicBoolean(false)
+        val runOnce = {
+            if (consumed.compareAndSet(false, true) && isAssistantRunning) {
+                exitConversationMode("超过30秒没有对话，已退出对话模式")
+                finishTurn(resumeWake = true)
+            }
+        }
+
+        tts.speak(
+            text = text,
+            queueMode = TextToSpeech.QUEUE_FLUSH,
+            onDone = runOnce
+        )
+        mainHandler.postDelayed(runOnce, estimateSpeechDelay(text, 900L, 4_000L))
+    }
+
+    private fun applyWakeKeywords(keywords: List<String>) {
+        val normalized = normalizeWakeKeywordsForRuntime(keywords, source = "应用配置")
+        WakeWordPreferences.saveKeywords(this, normalized)
+        currentWakeKeywords = normalized
+        wakeWord.release()
+        wakeWord = createWakeWord(currentWakeKeywords)
+
+        if (isAssistantRunning && !isProcessingTurn) {
+            startWakeListening()
+        }
+    }
+
+    private fun normalizeWakeKeywordsForRuntime(raw: List<String>, source: String): List<String> {
+        val validation = WakeWordKeywordCatalog.validate(this, raw)
+        if (!validation.catalogLoaded) {
+            Log.w(TAG, "$source: wake catalog unavailable, keep local keywords")
+            return raw
+        }
+
+        if (validation.unsupportedKeywords.isNotEmpty()) {
+            Log.w(TAG, "$source: dropped unsupported keywords=${validation.unsupportedKeywords.joinToString("/")}")
+        }
+
+        if (validation.supportedKeywords.isNotEmpty()) {
+            return validation.supportedKeywords
+        }
+
+        val fallback = WakeWordKeywordCatalog.chooseFallbackKeywords(this, AssistantConfig.WAKE_KEYWORDS)
+        if (fallback.isNotEmpty()) {
+            Log.w(TAG, "$source: fallback to default keywords=${fallback.joinToString("/")}")
+            return fallback
+        }
+
+        Log.w(TAG, "$source: no usable wake keywords available")
+        return raw
     }
 
     private fun startAssistantInternal() {
@@ -158,13 +289,81 @@ class AssistantBackgroundService : Service() {
         mainHandler.post {
             if (!isAssistantRunning || isProcessingTurn) return@post
 
+            if (!AssistantConfig.WAKE_ARBITRATION_ENABLED) {
+                prepareWakeTurn()
+                return@post
+            }
+            claimWakeThenBeginTurn()
+        }
+    }
+
+    private fun claimWakeThenBeginTurn() {
+        isProcessingTurn = true
+        wakeWord.stopListening()
+        updateNotification("正在仲裁设备响应权...")
+
+        ioExecutor.execute {
+            val claim = serverApi.claimWake(
+                homeId = homeId,
+                deviceId = deviceId,
+                timeoutMs = AssistantConfig.WAKE_ARBITRATION_TIMEOUT_MS
+            )
+            mainHandler.post {
+                if (!isAssistantRunning) return@post
+
+                if (claim?.granted == true && !claim.wakeToken.isNullOrBlank()) {
+                    currentWakeToken = claim.wakeToken
+                    prepareWakeTurn(prepared = true)
+                    return@post
+                }
+
+                currentWakeToken = null
+                val shouldFallbackLocal = shouldFallbackToLocal(claim)
+                Log.i(
+                    TAG,
+                    "Wake fallback decision: claimNull=${claim == null}, enabled=${AssistantConfig.WAKE_LOCAL_FALLBACK_ON_ARBITRATION_FAILURE}, primaryOnly=${AssistantConfig.WAKE_LOCAL_FALLBACK_PRIMARY_DEVICE_ONLY}, deviceId=$deviceId, primaryDeviceId=${AssistantConfig.WAKE_LOCAL_FALLBACK_PRIMARY_DEVICE_ID}, apply=$shouldFallbackLocal"
+                )
+                if (shouldFallbackLocal) {
+                    Log.w(TAG, "Arbitration unavailable/timeout, primary-device local fallback enabled")
+                    prepareWakeTurn(prepared = true)
+                    return@post
+                }
+
+                Log.i(TAG, "Wake arbitration denied owner=${claim?.ownerDeviceId} reason=${claim?.reason}")
+                exitConversationMode()
+                finishTurn(resumeWake = true)
+            }
+        }
+    }
+
+    private fun shouldFallbackToLocal(claim: WakeClaimResult?): Boolean {
+        if (!AssistantConfig.WAKE_LOCAL_FALLBACK_ON_ARBITRATION_FAILURE) {
+            return false
+        }
+        if (claim != null) {
+            return false
+        }
+        if (!AssistantConfig.WAKE_LOCAL_FALLBACK_PRIMARY_DEVICE_ONLY) {
+            return true
+        }
+
+        val primaryDeviceId = AssistantConfig.WAKE_LOCAL_FALLBACK_PRIMARY_DEVICE_ID.trim()
+        if (primaryDeviceId.isBlank()) {
+            return false
+        }
+
+        return deviceId == primaryDeviceId
+    }
+
+    private fun prepareWakeTurn(prepared: Boolean = false) {
+        if (!prepared) {
             isProcessingTurn = true
             wakeWord.stopListening()
-            updateNotification(getString(R.string.notification_text_processing))
-
-            overlayBubble?.show(AssistantConfig.BACKGROUND_WAKE_ACK_TEXT)
-            speakWakeAckThenBeginTurn()
         }
+
+        updateNotification(getString(R.string.notification_text_processing))
+        overlayBubble?.show(AssistantConfig.BACKGROUND_WAKE_ACK_TEXT)
+        speakWakeAckThenBeginTurn()
     }
 
     private fun speakWakeAckThenBeginTurn() {
@@ -211,8 +410,10 @@ class AssistantBackgroundService : Service() {
             if (consumed.compareAndSet(false, true)) {
                 if (isAssistantRunning && isProcessingTurn) {
                     if (reachable) {
+                        enterConversationMode()
                         startOnlineTurn()
                     } else {
+                        exitConversationMode()
                         finishTurn(resumeWake = true)
                     }
                 }
@@ -232,6 +433,7 @@ class AssistantBackgroundService : Service() {
     }
 
     private fun startOnlineTurn() {
+        markConversationActivity()
         val outputFile = File(cacheDir, "bg_assistant_turn_${System.currentTimeMillis()}.m4a")
         activeRecordingFile = outputFile
 
@@ -262,7 +464,13 @@ class AssistantBackgroundService : Service() {
         }
 
         ioExecutor.execute {
-            val reply = serverApi.sendAudioTurn(recordedFile, currentSessionId)
+            val reply = serverApi.sendAudioTurn(
+                audioFile = recordedFile,
+                sessionId = currentSessionId,
+                homeId = homeId,
+                deviceId = deviceId,
+                wakeToken = currentWakeToken
+            )
             safeDelete(recordedFile)
 
             if (!isAssistantRunning || !isProcessingTurn) {
@@ -278,6 +486,7 @@ class AssistantBackgroundService : Service() {
 
             currentSessionId = reply.sessionId ?: currentSessionId
             handleHomeAssistantCall(reply.homeAssistantCall)
+            markConversationActivity()
 
             mainHandler.post {
                 if (!isAssistantRunning || !isProcessingTurn) return@post
@@ -342,7 +551,11 @@ class AssistantBackgroundService : Service() {
 
     private fun finishTurn(resumeWake: Boolean) {
         isProcessingTurn = false
+        releaseWakeOwnershipAsync()
         updateNotification(getString(R.string.notification_text_listening))
+        if (isConversationModeActive) {
+            scheduleConversationIdleTimeout()
+        }
 
         if (resumeWake && isAssistantRunning) {
             mainHandler.postDelayed(
@@ -356,6 +569,18 @@ class AssistantBackgroundService : Service() {
         }
     }
 
+    private fun releaseWakeOwnershipAsync() {
+        val token = currentWakeToken ?: return
+        currentWakeToken = null
+
+        ioExecutor.execute {
+            val released = serverApi.releaseWake(homeId, deviceId, token)
+            if (!released) {
+                Log.w(TAG, "Failed to release wake token")
+            }
+        }
+    }
+
     private fun handleHomeAssistantCall(call: HomeAssistantServiceCall?) {
         if (call == null) return
 
@@ -365,6 +590,8 @@ class AssistantBackgroundService : Service() {
     }
 
     private fun stopServiceInternal(removeNotification: Boolean) {
+        exitConversationMode()
+        releaseWakeOwnershipAsync()
         isAssistantRunning = false
         isProcessingTurn = false
         isRunning = false
@@ -471,9 +698,11 @@ class AssistantBackgroundService : Service() {
     override fun onDestroy() {
         val keepAlive = shouldKeepAlive()
 
+        exitConversationMode()
         isRunning = false
         isAssistantRunning = false
         isProcessingTurn = false
+        releaseWakeOwnershipAsync()
 
         mainHandler.removeCallbacksAndMessages(null)
 

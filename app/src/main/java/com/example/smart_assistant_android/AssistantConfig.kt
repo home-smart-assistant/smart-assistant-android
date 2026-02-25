@@ -11,6 +11,18 @@ object AssistantConfig {
     // 单轮语音对话接口路径
     const val ASSISTANT_TURN_PATH = "/api/assistant/turn"
 
+    // 多设备共享的家庭标识（同一家庭设备需保持一致）
+    const val WAKE_HOME_ID = "home-default"
+
+    // 唤醒仲裁
+    const val WAKE_ARBITRATION_ENABLED = true
+    const val WAKE_ARBITRATION_REQUIRED = true
+    const val WAKE_ARBITRATION_TIMEOUT_MS = 250
+    const val WAKE_LOCAL_FALLBACK_ON_ARBITRATION_FAILURE = true
+    const val WAKE_LOCAL_FALLBACK_PRIMARY_DEVICE_ONLY = true
+    // Set this value only on one device in the home to avoid duplicate fallback responses.
+    const val WAKE_LOCAL_FALLBACK_PRIMARY_DEVICE_ID = "android-06cd63d0cb982866"
+
     // 默认唤醒词（可在 App 内设置）
     val WAKE_KEYWORDS = listOf("你好牛牛")
 
@@ -19,17 +31,15 @@ object AssistantConfig {
     const val SHERPA_KWS_MODEL_TYPE = 0
     const val SHERPA_KWS_SAMPLE_RATE = 16_000
     const val SHERPA_KWS_FEATURE_DIM = 80
-    const val SHERPA_KWS_MAX_ACTIVE_PATHS = 4
-    const val SHERPA_KWS_KEYWORDS_SCORE = 1.5f
-    const val SHERPA_KWS_KEYWORDS_THRESHOLD = 0.25f
-    const val SHERPA_KWS_NUM_TRAILING_BLANKS = 2
+    // Wake recall tuning: improve hit rate for short Chinese wake words such as "你好牛牛".
+    const val SHERPA_KWS_MAX_ACTIVE_PATHS = 8
+    const val SHERPA_KWS_KEYWORDS_SCORE = 2.0f
+    const val SHERPA_KWS_KEYWORDS_THRESHOLD = 0.05f
+    const val SHERPA_KWS_NUM_TRAILING_BLANKS = 0
     const val SHERPA_KWS_MAX_CONSECUTIVE_READ_ERRORS = 30
 
-    // sherpa 启动失败时，回退到系统语音识别做关键词匹配
-    const val WAKEWORD_ENABLE_SYSTEM_FALLBACK = true
-    const val WAKEWORD_SYSTEM_FALLBACK_PREFER_OFFLINE = false
-    const val WAKEWORD_SYSTEM_FALLBACK_RESTART_DELAY_MS = 450L
-    val WAKEWORD_BUILTIN_FALLBACK_KEYWORDS = listOf("你好问问", "小爱同学", "你好军哥")
+    // 唤醒策略：仅使用 sherpa-onnx 离线 KWS（有限词库）
+    const val WAKEWORD_STRICT_CATALOG_ONLY = true
 
     // sherpa-onnx 离线 TTS（默认中文轻量模型）
     const val SHERPA_TTS_MODEL_DIR = "sherpa-onnx-vits-zh-ll"
@@ -53,8 +63,10 @@ object AssistantConfig {
     const val DEFAULT_BACKGROUND_MODE_ENABLED = false
     const val BACKGROUND_WAKE_ACK_TEXT = "在的主人"
     const val BACKGROUND_NETWORK_FAIL_TEXT = "抱歉，网络连接失败，请检查"
-    const val BACKGROUND_NETWORK_OK_TEXT = "网络连接正常"
+    const val BACKGROUND_NETWORK_OK_TEXT = "有什么可以帮您的"
     const val BACKGROUND_WAKE_ACK_DELAY_MS = 900L
+    const val CONVERSATION_IDLE_TIMEOUT_MS = 30_000L
+    const val CONVERSATION_IDLE_EXIT_TEXT = "我先退下了"
     const val BACKGROUND_SERVER_CHECK_TIMEOUT_MS = 2_500
     const val SERVER_HEARTBEAT_INTERVAL_MS = 5_000L
     const val SERVER_HEARTBEAT_STALE_MS = 12_000L

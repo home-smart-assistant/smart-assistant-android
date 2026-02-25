@@ -1,4 +1,4 @@
-package com.example.smart_assistant_android
+﻿package com.example.smart_assistant_android
 
 import android.util.Log
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,7 +17,7 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 
 /**
- * 服务器接口：负责将语音/文本发送到后台，并解析统一回复。
+ * Server API wrapper for turns and wake arbitration.
  */
 class ServerApi(
     private val baseUrl: String,
@@ -31,7 +31,7 @@ class ServerApi(
         .build()
 
     /**
-     * 检查是否能和后台服务建立网络连接（socket 级别）。
+     * Socket-level connectivity check.
      */
     fun canCommunicate(timeoutMs: Int = 2_500): Boolean {
         return try {
@@ -57,11 +57,17 @@ class ServerApi(
     }
 
     /**
-     * 上传一轮语音并获取回复。
+     * Upload one audio turn and get assistant reply.
      */
-    fun sendAudioTurn(audioFile: File, sessionId: String?): AssistantReply? {
+    fun sendAudioTurn(
+        audioFile: File,
+        sessionId: String?,
+        homeId: String? = null,
+        deviceId: String? = null,
+        wakeToken: String? = null
+    ): AssistantReply? {
         if (!audioFile.exists()) {
-            Log.e(TAG, "音频文件不存在: ${audioFile.absolutePath}")
+            Log.e(TAG, "Audio file does not exist: ${audioFile.absolutePath}")
             return null
         }
 
@@ -71,6 +77,15 @@ class ServerApi(
 
         if (!sessionId.isNullOrBlank()) {
             formBuilder.addFormDataPart("session_id", sessionId)
+        }
+        if (!homeId.isNullOrBlank()) {
+            formBuilder.addFormDataPart("home_id", homeId)
+        }
+        if (!deviceId.isNullOrBlank()) {
+            formBuilder.addFormDataPart("device_id", deviceId)
+        }
+        if (!wakeToken.isNullOrBlank()) {
+            formBuilder.addFormDataPart("wake_token", wakeToken)
         }
 
         val request = Request.Builder()
@@ -82,13 +97,28 @@ class ServerApi(
     }
 
     /**
-     * 发送文本并获取回复（调试或降级路径）。
+     * Send text turn and get assistant reply.
      */
-    fun sendTextTurn(text: String, sessionId: String?): AssistantReply? {
+    fun sendTextTurn(
+        text: String,
+        sessionId: String?,
+        homeId: String? = null,
+        deviceId: String? = null,
+        wakeToken: String? = null
+    ): AssistantReply? {
         val payload = JSONObject().apply {
             put("text", text)
             if (!sessionId.isNullOrBlank()) {
                 put("session_id", sessionId)
+            }
+            if (!homeId.isNullOrBlank()) {
+                put("home_id", homeId)
+            }
+            if (!deviceId.isNullOrBlank()) {
+                put("device_id", deviceId)
+            }
+            if (!wakeToken.isNullOrBlank()) {
+                put("wake_token", wakeToken)
             }
         }
 
@@ -100,12 +130,49 @@ class ServerApi(
         return executeReplyRequest(request)
     }
 
+    fun claimWake(homeId: String, deviceId: String, timeoutMs: Int? = null): WakeClaimResult? {
+        val payload = JSONObject().apply {
+            put("home_id", homeId)
+            put("device_id", deviceId)
+        }
+
+        val request = Request.Builder()
+            .url(buildUrl("/v1/wake/claim"))
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        val root = executeJsonRequest(request, timeoutMs = timeoutMs) ?: return null
+        return WakeClaimResult(
+            granted = root.optBoolean("granted", false),
+            wakeToken = root.optStringOrNull("wake_token"),
+            ownerDeviceId = root.optStringOrNull("owner_device_id"),
+            reason = root.optStringOrNull("reason"),
+            expiresInMs = root.optIntOrNull("expires_in_ms")
+        )
+    }
+
+    fun releaseWake(homeId: String, deviceId: String, wakeToken: String): Boolean {
+        val payload = JSONObject().apply {
+            put("home_id", homeId)
+            put("device_id", deviceId)
+            put("wake_token", wakeToken)
+        }
+
+        val request = Request.Builder()
+            .url(buildUrl("/v1/wake/release"))
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        val root = executeJsonRequest(request) ?: return false
+        return root.optBoolean("released", false)
+    }
+
     private fun executeReplyRequest(request: Request): AssistantReply? {
         return try {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    Log.e(TAG, "请求失败 code=${response.code}, body=$body")
+                    Log.e(TAG, "Request failed code=${response.code}, body=$body")
                     return null
                 }
 
@@ -116,10 +183,43 @@ class ServerApi(
                 parseAssistantReply(body)
             }
         } catch (e: IOException) {
-            Log.e(TAG, "网络请求异常", e)
+            Log.e(TAG, "Network request error", e)
             null
         } catch (e: Exception) {
-            Log.e(TAG, "解析回复异常", e)
+            Log.e(TAG, "Reply parse error", e)
+            null
+        }
+    }
+
+    private fun executeJsonRequest(request: Request, timeoutMs: Int? = null): JSONObject? {
+        return try {
+            val requestClient = if (timeoutMs != null && timeoutMs > 0) {
+                client.newBuilder()
+                    .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .writeTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .callTimeout((timeoutMs + 200L), TimeUnit.MILLISECONDS)
+                    .build()
+            } else {
+                client
+            }
+
+            requestClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "JSON request failed code=${response.code}, body=$body")
+                    return null
+                }
+                if (body.isBlank()) {
+                    return JSONObject()
+                }
+                JSONObject(body)
+            }
+        } catch (e: IOException) {
+            Log.e(TAG, "JSON network request error", e)
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "JSON parse error", e)
             null
         }
     }
@@ -196,6 +296,10 @@ class ServerApi(
 
     private fun JSONObject.optStringOrNull(key: String): String? {
         return optString(key).takeIf { it.isNotBlank() }
+    }
+
+    private fun JSONObject.optIntOrNull(key: String): Int? {
+        return if (has(key) && !isNull(key)) optInt(key) else null
     }
 
     private fun firstNonBlank(vararg values: String?): String? {

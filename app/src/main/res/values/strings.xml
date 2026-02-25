@@ -10,11 +10,13 @@
     <string name="manual_turn">手动对话</string>
     <string name="tts_test_button">测试语音合成</string>
     <string name="wakeword_set_button">设置唤醒词</string>
+    <string name="wakeword_catalog_button">支持字清单</string>
     <string name="wakeword_set_title">设置唤醒词</string>
-    <string name="wakeword_set_desc">使用 / 分隔多个唤醒词，例如：你好牛牛/嘿牛牛</string>
+    <string name="wakeword_set_desc">仅支持内置离线词库，使用 / 分隔多个唤醒词，例如：你好牛牛/小爱同学</string>
     <string name="wakeword_input_hint">你好牛牛</string>
     <string name="wakeword_save">保存</string>
     <string name="wakeword_invalid">唤醒词不能为空</string>
+    <string name="wakeword_catalog_empty">离线词库读取失败，无法显示支持字清单</string>
 
     <string name="status_idle">待机中，点击“启动助手”开始监听唤醒词</string>
     <string name="status_listening_wake_word">正在监听唤醒词...</string>

@@ -18,3 +18,14 @@ data class HomeAssistantServiceCall(
     val service: String,
     val data: Map<String, Any?> = emptyMap()
 )
+
+/**
+ * Wake ownership claim result from gateway.
+ */
+data class WakeClaimResult(
+    val granted: Boolean,
+    val wakeToken: String? = null,
+    val ownerDeviceId: String? = null,
+    val reason: String? = null,
+    val expiresInMs: Int? = null
+)
