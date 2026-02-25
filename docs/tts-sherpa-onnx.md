@@ -1,29 +1,32 @@
-﻿# sherpa-onnx 离线 TTS 接入说明
+# TTS（sherpa-onnx）模块说明
 
-当前项目的语音合成已使用 sherpa-onnx 离线 TTS。
+## 技术栈
+- `com.github.k2-fsa:sherpa-onnx:v1.12.24`
+- sherpa-onnx `OfflineTts`
 
-## 默认模型
-- `sherpa-onnx-vits-zh-ll`
+## 架构
+- 本地离线合成，不依赖网络
+- 在应用启动期初始化 TTS 引擎
+- 对话回复文本直接进入本地播报
 
-模型目录（assets）：
-- `app/src/main/assets/sherpa-onnx-vits-zh-ll`
+## 关键配置
+配置文件：`app/src/main/java/com/example/smart_assistant_android/AssistantConfig.kt`
 
-## 首次运行前准备模型文件
+- `SHERPA_TTS_MODEL_DIR`
+- `SHERPA_TTS_MODEL_FILE`
+- `SHERPA_TTS_TOKENS_FILE`
+- `SHERPA_TTS_LEXICON_FILE`
+- `SHERPA_TTS_NUM_THREADS`
+- `SHERPA_TTS_SPEAKER_ID`
+- `SHERPA_TTS_SPEED`
+
+## 模型与资源
+- 模型目录：`app/src/main/assets/sherpa-onnx-vits-zh-ll`
+- 必需文件：`model.onnx`、`tokens.txt`、`lexicon.txt`
+
+## 模型准备
 在项目根目录执行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\download_sherpa_tts_model.ps1
 ```
-
-脚本会精准拷贝模型运行必需文件，不会把开源工程源码拷贝进项目。
-
-## 可调参数
-在 `app/src/main/java/com/example/smart_assistant_android/AssistantConfig.kt` 中：
-- `SHERPA_TTS_MODEL_DIR`
-- `SHERPA_TTS_NUM_THREADS`
-- `SHERPA_TTS_SPEAKER_ID`
-- `SHERPA_TTS_SPEED`
-
-## 注意事项
-- 首次启动时会初始化 TTS，若模型缺失会在日志中报错。
-- 后台模式下，唤醒后会先播报“在的主人”，随后再进行联网检测。
